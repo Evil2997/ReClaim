@@ -1,2 +1,14 @@
-.idea
+# Environment
 .env
+.venv/
+
+# IDE
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
