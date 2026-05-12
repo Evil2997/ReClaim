@@ -1,53 +1,52 @@
 # reclaim
 
-CLI-инструмент forensic-класса для безопасного восстановления данных с SD-карт, USB-флешек и SSD на Linux.
+Forensic-grade CLI tool for safe data recovery from SD cards, USB drives, and SSDs on Linux.
 
-Проект родился из реального кейса: восстановление фото и видео с повреждённой SD-карты Android. Ручной процесс был осмыслен, задокументирован и превращён в воспроизводимый автоматизированный пайплайн.
+The project started as a manual recovery session: an Android SD card with a corrupted FAT32 filesystem. The manual process was documented, formalized, and automated into a reproducible pipeline.
 
-> **Принцип**: после создания образа инструмент никогда не работает напрямую с устройством. Только образ. Только read-only.
-
----
-
-## Что умеет
-
-- Проверяет готовность системы перед запуском (preflight): права, зависимости, место на диске, защита от случайного выбора системного диска
-- Создаёт побайтовый образ устройства через `ddrescue` — устойчиво к ошибкам чтения
-- Анализирует структуру разделов через `fdisk` и монтирует образ в read-only режиме
-- Извлекает файлы по двум профилям:
-  - `MEDIA_ONLY` — фото и видео (jpg, png, heic, mp4, mov и др.)
-  - `MEDIA_DOCS` — медиа + документы (pdf, txt, json и др.)
-- Запускает PhotoRec как fallback если файловая система повреждена
-- Дедуплицирует результат по SHA256
-- Генерирует Markdown-отчёт по итогам каждого кейса
-- Изолирует каждый запуск в отдельную директорию с временной меткой
+> **Core principle**: after imaging, the tool never touches the device again. Everything works from the image. Read-only only.
 
 ---
 
-## Стек
+## What it does
+
+- Validates the environment before any action (preflight): root privileges, required tools, free disk space, system disk protection
+- Creates a byte-for-byte device image via `ddrescue` — resilient to read errors
+- Parses partition table via `fdisk` and mounts the image read-only
+- Extracts files by two profiles:
+  - `MEDIA_ONLY` — photos and video (jpg, png, heic, mp4, mov, etc.)
+  - `MEDIA_DOCS` — media + documents (pdf, txt, json, etc.)
+- Runs PhotoRec as a fallback if the filesystem is too damaged to mount
+- Deduplicates results by SHA256
+- Generates a Markdown report for every case
+
+---
+
+## Stack
 
 - **Python 3.12+**
-- [Pydantic](https://docs.pydantic.dev/) + [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/) — модели данных и конфиг из `.env`
-- [uv](https://github.com/astral-sh/uv) — управление зависимостями
-- Системные утилиты: `ddrescue`, `fdisk`, `lsblk`, `mount`, `umount`, `file`, `photorec` (опционально)
+- [Pydantic](https://docs.pydantic.dev/) + [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/) — models and `.env` config
+- [uv](https://github.com/astral-sh/uv) — dependency management
+- System tools: `ddrescue`, `fdisk`, `lsblk`, `mount`, `umount`, `file`, `photorec` (optional)
 
 ---
 
-## Требования
+## Requirements
 
 - Linux (Ubuntu 22.04+)
 - Python 3.12+
-- Запуск от root (`sudo`)
-- Установленные утилиты:
+- Must run as root (`sudo`)
+- System tools:
 
 ```bash
 sudo apt install gddrescue fdisk util-linux
-# Опционально для PhotoRec fallback:
+# Optional for PhotoRec fallback:
 sudo apt install testdisk
 ```
 
 ---
 
-## Установка
+## Installation
 
 ```bash
 git clone https://github.com/Evil2997/reclaim.git
@@ -57,9 +56,9 @@ uv sync
 
 ---
 
-## Настройка
+## Configuration
 
-Скопируй `.env.example` в `.env` и заполни:
+Copy `.env.example` to `.env`:
 
 ```bash
 cp .env.example .env
@@ -68,92 +67,90 @@ cp .env.example .env
 ```env
 RECLAIM_DEVICE_PATH=/dev/mmcblk0
 RECLAIM_CASE_TAG=my_sdcard
-RECLAIM_PROFILE=MEDIA_ONLY          # или MEDIA_DOCS
+RECLAIM_PROFILE=MEDIA_ONLY          # or MEDIA_DOCS
 RECLAIM_STRICT_MODE=true
 RECLAIM_PHOTOREC_FALLBACK=true
 RECLAIM_BASE_CASES_DIR=/home/user/reclaim_cases
-RECLAIM_COPY_MAX_BYTES=0            # 0 = без лимита
+RECLAIM_COPY_MAX_BYTES=0            # 0 = no limit
 ```
 
 ---
 
-## Запуск
+## Run
 
 ```bash
 sudo uv run python main.py
 ```
 
-Скрипт требует прав root — они нужны для монтирования образа и чтения блочного устройства.
+Root is required for mounting and reading block devices.
 
 ---
 
-## Структура вывода
+## Output structure
 
-Каждый запуск создаёт изолированный кейс:
+Each run creates an isolated timestamped case:
 
 ```
 ~/reclaim_cases/
 └── 2026-03-15_120530_my_sdcard/
     └── mmcblk0_Samsung_ABC123/
         ├── image/
-        │   ├── disk.img          # образ устройства
-        │   └── ddrescue.log      # лог ddrescue
-        ├── mount/                # точка монтирования (временная)
+        │   ├── disk.img
+        │   └── ddrescue.log
+        ├── mount/
         ├── extracted/
-        │   ├── READY/            # файлы готовые к использованию
-        │   └── TRY_REPAIR/       # файлы требующие проверки
-        ├── photorec/             # результат PhotoRec (если запускался)
+        │   ├── READY/
+        │   └── TRY_REPAIR/
+        ├── photorec/
         ├── report/
-        │   └── REPORT.md         # итоговый отчёт
+        │   └── REPORT.md
         └── tmp/
 ```
 
 ---
 
-## Пайплайн
+## Pipeline
 
 ```
 PREFLIGHT → IMAGING → MOUNTING → EXTRACTION → PHOTOREC → DEDUPE → REPORT
 ```
 
-Каждая стадия независима. Оркестрация только в `reclaim.py`. Сервисы не управляют пайплайном — только выполняют свою задачу.
-
-Если монтирование не удалось — PhotoRec запускается как fallback и ищет файлы по сигнатурам напрямую в образе, игнорируя повреждённую файловую систему.
+Each stage is independent. Orchestration lives only in `reclaim.py`. If mounting fails, PhotoRec runs as a fallback and scans raw signatures directly in the image, bypassing the damaged filesystem.
 
 ---
 
-## Профили извлечения
+## Extraction profiles
 
-| Профиль | Что извлекается |
+| Profile | What is extracted |
 |---|---|
-| `MEDIA_ONLY` | Фото и видео: `image/*`, `video/*` |
-| `MEDIA_DOCS` | Медиа + документы: pdf, json, txt, xml и др. |
+| `MEDIA_ONLY` | Photos and video: `image/*`, `video/*` |
+| `MEDIA_DOCS` | Media + documents: pdf, json, txt, xml, etc. |
 
 ---
 
-## Структура проекта
+## Project structure
 
 ```
 main.py
 reclaim__app/
-    constants.py          # константы, MIME-типы, имена директорий
-    models.py             # Pydantic-модели (Preflight, Pipeline, Stages)
-    paths.py              # единственный источник truth по структуре путей
-    settings.py           # конфиг из .env
-    preflight.py          # проверки перед запуском
-    reclaim.py            # оркестратор пайплайна
+    constants.py          # MIME types, directory names, required commands
+    models.py             # Pydantic models (Preflight, Pipeline, Stages)
+    paths.py              # single source of truth for directory layout
+    settings.py           # .env config
+    preflight.py          # pre-run validation
+    reclaim.py            # pipeline orchestrator
     services/
-        imaging.py        # ddrescue, lsblk, размонтирование
+        imaging.py        # ddrescue, lsblk, unmount
         mounting.py       # fdisk, loop mount
-        extraction.py     # копирование файлов, SHA256 дедупликация
+        extraction.py     # file copy, SHA256 deduplication
         photorec_runner.py
-        report.py         # генерация REPORT.md
+        report.py         # REPORT.md generation
 ```
 
 ---
 
-## Предупреждения
+## Warnings
 
-- Инструмент требует `sudo`. Убедитесь что указываете правильное устройство — скрипт проверяет, что цель не является системным диском, но финальная ответственность на пользователе.
-- Свободное место на диске должно быть не менее **2× размера восстанавливаемого устройства** (для образа + извлечённых файлов).
-- PhotoRec запускается в интерактивном режиме — потребуется ручное подтверждение настроек.
+- The tool requires `sudo`. Make sure you specify the correct device — the script checks that the target is not the system disk, but final responsibility is on the user.
+- Free disk space must be at least **2× the size of the target device**.
+- PhotoRec runs in interactive mode and requires manual confirmation of settings.
